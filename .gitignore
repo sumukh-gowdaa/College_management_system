@@ -11,8 +11,9 @@ frontend/.env.*
 !frontend/.env.example
 *.local
 
-# Temporary AI Studio exports
+# Temporary AI Studio exports & CLI caches
 _ai_studio_imports/
+.firebase/
 
 # Build outputs
 frontend/dist/

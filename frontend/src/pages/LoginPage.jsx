@@ -26,12 +26,34 @@ export function LoginPage() {
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({ email: '', password: '' });
   const [demoInfo, setDemoInfo] = useState({ accounts: [], demoPasswordHint: '', demoNotice: '' });
+  const [demoLoading, setDemoLoading] = useState(true);
+  const [demoUnavailable, setDemoUnavailable] = useState(false);
 
   useEffect(() => {
+    let active = true;
     api
       .get('/auth/demo-accounts')
-      .then((res) => setDemoInfo(res))
-      .catch(() => {});
+      .then((res) => {
+        if (!active) return;
+        const accounts = Array.isArray(res?.accounts) ? res.accounts : [];
+        setDemoInfo({
+          accounts,
+          demoPasswordHint: res?.demoPasswordHint || '',
+          demoNotice: res?.demoNotice || '',
+        });
+        setDemoUnavailable(accounts.length === 0);
+      })
+      .catch(() => {
+        if (!active) return;
+        setDemoInfo({ accounts: [], demoPasswordHint: '', demoNotice: '' });
+        setDemoUnavailable(true);
+      })
+      .finally(() => {
+        if (active) setDemoLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleSubmit = async (e) => {
@@ -63,9 +85,11 @@ export function LoginPage() {
     }
   };
 
+  const demoAccounts = demoInfo?.accounts ?? [];
+
   const applyDemo = (acct) => {
     setEmail(acct.email);
-    setPassword(acct.demoPassword || demoInfo.demoPasswordHint || '');
+    setPassword(acct.demoPassword || demoInfo?.demoPasswordHint || '');
     setFieldErrors({ email: '', password: '' });
     setError('');
   };
@@ -242,25 +266,35 @@ export function LoginPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {demoInfo.accounts.map((acct) => (
-                <button
-                  key={acct.email}
-                  type="button"
-                  onClick={() => applyDemo(acct)}
-                  className="text-left rounded-xl border border-white bg-white px-3 py-2.5 shadow-sm hover:border-brand-300 hover:shadow transition-all group"
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-bold text-slate-900 group-hover:text-brand-700">
-                      {acct.label}
-                    </span>
-                    <span className="text-[10px] font-medium text-brand-600">Fill</span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 truncate mt-0.5">{acct.email}</p>
-                  <p className="text-[10px] text-slate-400 truncate">{acct.hint}</p>
-                </button>
-              ))}
-            </div>
+            {demoLoading ? (
+              <p className="text-xs text-slate-500 py-2">Loading demo accounts...</p>
+            ) : demoAccounts.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {demoAccounts.map((acct) => (
+                  <button
+                    key={acct.email}
+                    type="button"
+                    onClick={() => applyDemo(acct)}
+                    className="text-left rounded-xl border border-white bg-white px-3 py-2.5 shadow-sm hover:border-brand-300 hover:shadow transition-all group"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-bold text-slate-900 group-hover:text-brand-700">
+                        {acct.label}
+                      </span>
+                      <span className="text-[10px] font-medium text-brand-600">Fill</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 truncate mt-0.5">{acct.email}</p>
+                    <p className="text-[10px] text-slate-400 truncate">{acct.hint}</p>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                {demoUnavailable
+                  ? 'Demo accounts could not be loaded yet — the backend API may be waking up. You can still sign in manually or refresh in a moment.'
+                  : 'No demo accounts available.'}
+              </p>
+            )}
           </div>
         </div>
       </div>

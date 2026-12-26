@@ -76,6 +76,13 @@ async function request(path, options = {}) {
     );
   }
 
+  if (data === null) {
+    throw new ApiError(
+      response.status,
+      'Server returned an unexpected non-JSON response. Please verify VITE_API_BASE_URL points to the backend API.'
+    );
+  }
+
   return data;
 }
 

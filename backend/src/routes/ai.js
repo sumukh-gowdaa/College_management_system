@@ -320,11 +320,16 @@ function matchApprovedFaq(message, faqs = []) {
   return bestScore >= 2 ? best : null;
 }
 
-function formatRuleBasedDemoReply(message, user, context) {
+function formatRuleBasedDemoReply(message, user, context, { reason = 'unconfigured' } = {}) {
   const q = String(message || '').toLowerCase();
   const matchedFaq = matchApprovedFaq(message, context.approvedFaqs || []);
+  const headerNote =
+    reason === 'api-error'
+      ? '*(Gemini AI is currently unavailable — serving a live rule-based fallback grounded in approved SQLite FAQs & role-scoped records)*'
+      : '*(GEMINI_API_KEY is not configured — serving a rule-based demo response grounded in approved SQLite FAQs & role-scoped records)*';
+
   const sections = [
-    '**Rule-Based Demo Assistant** *(GEMINI_API_KEY is not configured in `backend/.env` — using approved SQLite FAQs & role-scoped records)*',
+    `**Rule-Based Demo Assistant** ${headerNote}`,
   ];
 
   // Role-scoped live data snippets matching the question intent
@@ -391,20 +396,56 @@ function formatRuleBasedDemoReply(message, user, context) {
       }
     }
   } else {
+    const records = context.studentAttendance || [];
+    const totalAttended = records.reduce((acc, r) => acc + Number(r.attended || 0), 0);
+    const totalClasses = records.reduce((acc, r) => acc + Number(r.total || 0), 0);
+    const overallPct = calculateAttendancePercentage(totalAttended, totalClasses);
+
+    // Subject-wise aggregation from SQLite attendance records
+    const bySubjectMap = new Map();
+    for (const r of records) {
+      const entry = bySubjectMap.get(r.subject_code) || { code: r.subject_code, attended: 0, total: 0 };
+      entry.attended += Number(r.attended || 0);
+      entry.total += Number(r.total || 0);
+      bySubjectMap.set(r.subject_code, entry);
+    }
+    const bySubject = [...bySubjectMap.values()].map((s) => ({
+      ...s,
+      percentage: calculateAttendancePercentage(s.attended, s.total),
+    }));
+
+    const atRisk = records.filter((r) => r.percentage < 75);
+    const eligibleCount = records.filter((r) => r.percentage >= 75).length;
+
     sections.push(
       '',
-      `**${context.activeSession.role} Scope (${context.activeSession.department}):**`,
-      `- Students: **${context.counts.students}** · Faculty: **${context.counts.faculty}** · Subjects: **${context.counts.subjects}**`
+      `**${context.activeSession.role} Metrics (${context.activeSession.department}):**`,
+      `- Students: **${context.counts.students}** · Faculty: **${context.counts.faculty}** · Subjects: **${context.counts.subjects}**`,
+      `- Overall Attendance: **${overallPct}%** (${totalAttended}/${totalClasses} classes marked) — Formula: *(Attended / Total) × 100*`,
+      `- Student-Subject Pairs: **${eligibleCount} eligible (≥75%)** · **${atRisk.length} below 75%**`
     );
-    const atRisk = (context.studentAttendance || []).filter((r) => r.percentage < 75);
-    if (atRisk.length) {
-      sections.push('- **At-Risk (<75%) Alerts:**');
-      for (const r of atRisk) {
-        sections.push(`  - ${r.full_name} (\`${r.reg_number}\`) in ${r.subject_code}: ${r.percentage}% (needs +${r.classesNeededFor75Percent})`);
+
+    if (bySubject.length) {
+      sections.push('', '**Subject-wise Attendance Breakdown:**');
+      for (const s of bySubject) {
+        sections.push(`- **${s.code}:** ${s.percentage}% (${s.attended}/${s.total})`);
       }
     }
+
+    if (atRisk.length) {
+      sections.push('', '**At-Risk (<75%) Student Alerts:**');
+      for (const r of atRisk) {
+        sections.push(
+          `- ${r.full_name} (\`${r.reg_number}\`) in **${r.subject_code}**: ${r.percentage}% (${r.attended}/${r.total}) — needs **+${r.classesNeededFor75Percent}** consecutive class(es) for 75%`
+        );
+      }
+    } else if (records.length) {
+      sections.push('', '- All students in scope are currently at or above 75% attendance.');
+    }
+
     if (user.role === 'admin' && context.feeSummary && typeof context.feeSummary === 'object') {
       sections.push(
+        '',
         `- **Demo Fee Collection:** ₹${Number(context.feeSummary.total_paid).toLocaleString('en-IN')} / ₹${Number(context.feeSummary.total_due).toLocaleString('en-IN')} *(synthetic sample data)*`
       );
     }
@@ -456,9 +497,10 @@ const handleAssistantChat = asyncHandler(async (req, res) => {
     return res.json({
       configured: false,
       model: env.geminiModel,
-      source: 'rule-based-demo',
-      groundingNote: `Rule-based demo mode · Grounded in approved SQLite FAQs & ${roleLabel} records`,
-      reply: formatRuleBasedDemoReply(message, user, scopedContext),
+      mode: 'faq-fallback',
+      source: 'faq-fallback',
+      groundingNote: `Rule-based FAQ fallback (mode: faq-fallback) · Grounded in approved SQLite FAQs & ${roleLabel} records`,
+      reply: formatRuleBasedDemoReply(message, user, scopedContext, { reason: 'unconfigured' }),
     });
   }
 
@@ -485,9 +527,8 @@ const handleAssistantChat = asyncHandler(async (req, res) => {
     env.geminiModel
   )}:generateContent?key=${encodeURIComponent(env.geminiApiKey)}`;
 
-  let response;
   try {
-    response = await fetch(endpoint, {
+    const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(25000),
@@ -500,44 +541,59 @@ const handleAssistantChat = asyncHandler(async (req, res) => {
         },
       }),
     });
+
+    if (!response.ok) {
+      const rawBody = await response.text().catch(() => '');
+      console.error(
+        `[assistant-api] Gemini returned HTTP ${response.status} — falling back to faq-fallback:`,
+        rawBody.slice(0, 300)
+      );
+      return res.json({
+        configured: false,
+        model: env.geminiModel,
+        mode: 'faq-fallback',
+        source: 'faq-fallback',
+        groundingNote: `Rule-based FAQ fallback (mode: faq-fallback) · Gemini unavailable (HTTP ${response.status}) — grounded in approved SQLite records`,
+        reply: formatRuleBasedDemoReply(message, user, scopedContext, { reason: 'api-error' }),
+      });
+    }
+
+    const payload = await response.json();
+    const reply =
+      payload?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('').trim() ||
+      '';
+
+    if (!reply) {
+      console.error('[assistant-api] Gemini returned empty reply — falling back to faq-fallback');
+      return res.json({
+        configured: false,
+        model: env.geminiModel,
+        mode: 'faq-fallback',
+        source: 'faq-fallback',
+        groundingNote: `Rule-based FAQ fallback (mode: faq-fallback) · Grounded in approved SQLite FAQs & ${roleLabel} records`,
+        reply: formatRuleBasedDemoReply(message, user, scopedContext, { reason: 'api-error' }),
+      });
+    }
+
+    return res.json({
+      configured: true,
+      model: env.geminiModel,
+      mode: 'gemini-live',
+      source: 'model',
+      groundingNote: `Grounded in approved ${roleLabel} SQLite records`,
+      reply,
+    });
   } catch (err) {
-    console.error('[assistant-api] network error:', err.message);
-    return res.status(502).json({
-      error:
-        'The AI Academic Assistant could not reach Gemini right now. Please verify internet access and GEMINI_API_KEY in backend/.env.',
+    console.error('[assistant-api] Gemini call failed — falling back to faq-fallback:', err.message);
+    return res.json({
+      configured: false,
+      model: env.geminiModel,
+      mode: 'faq-fallback',
+      source: 'faq-fallback',
+      groundingNote: `Rule-based FAQ fallback (mode: faq-fallback) · Gemini unavailable — grounded in approved SQLite FAQs & ${roleLabel} records`,
+      reply: formatRuleBasedDemoReply(message, user, scopedContext, { reason: 'api-error' }),
     });
   }
-
-  if (!response.ok) {
-    const rawBody = await response.text().catch(() => '');
-    console.error('[assistant-api]', response.status, rawBody.slice(0, 300));
-    if (response.status === 429 || /RESOURCE_EXHAUSTED/i.test(rawBody)) {
-      return res.status(429).json({
-        error: 'The AI Academic Assistant has reached its current usage limit. Please wait a moment and try again.',
-      });
-    }
-    if (response.status === 400 || response.status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(rawBody)) {
-      return res.status(response.status).json({
-        error: 'Unable to authenticate with the Gemini API. Please check GEMINI_API_KEY in backend/.env.',
-      });
-    }
-    return res.status(502).json({
-      error: 'The AI Academic Assistant could not respond right now. Please try again shortly.',
-    });
-  }
-
-  const payload = await response.json();
-  const reply =
-    payload?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('').trim() ||
-    MISSING_DATA_MESSAGE;
-
-  res.json({
-    configured: true,
-    model: env.geminiModel,
-    source: 'model',
-    groundingNote: `Grounded in approved ${roleLabel} SQLite records`,
-    reply,
-  });
 });
 
 router.post('/chat', validateBody(chatSchema), handleAssistantChat);

@@ -84,6 +84,7 @@ export function AIChatPanel({ compact = false }) {
         {
           role: 'assistant',
           content: res.reply,
+          mode: res.mode || res.source || 'model',
           source: res.source || 'model',
           groundingNote: res.groundingNote || null,
         },
@@ -143,7 +144,10 @@ export function AIChatPanel({ compact = false }) {
         {messages.map((msg, idx) => {
           const isUser = msg.role === 'user';
           const isGuard = msg.source === 'privacy-guard';
-          const isDemo = msg.source === 'rule-based-demo';
+          const isDemo =
+            msg.mode === 'faq-fallback' ||
+            msg.source === 'faq-fallback' ||
+            msg.source === 'rule-based-demo';
           return (
             <div
               key={idx}
