@@ -1,6 +1,0 @@
-{
-  "name": "Alderbrook College Portal",
-  "description": "College Management Portal featuring role-based academic records, attendance planning, timetables, assignments, fees, exam schedules, and a grounded AI Academic Assistant.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

@@ -74,7 +74,7 @@ export function AIChatPanel({ compact = false }) {
         role: m.role,
         content: m.content,
       }));
-      const res = await api.post('/ai/chat', {
+      const res = await api.post('/assistant', {
         message: content,
         history: historyPayload,
       });
@@ -124,7 +124,7 @@ export function AIChatPanel({ compact = false }) {
               ? 'Checking AI status...'
               : configured
               ? `Gemini live (${modelName}) · RBAC guard active`
-              : 'Preview mode · RBAC guard active (add GEMINI_API_KEY in backend/.env)'}
+              : 'Rule-based Demo Assistant · 5 Approved FAQs (add GEMINI_API_KEY in backend/.env)'}
           </span>
         </div>
         <button
@@ -143,6 +143,7 @@ export function AIChatPanel({ compact = false }) {
         {messages.map((msg, idx) => {
           const isUser = msg.role === 'user';
           const isGuard = msg.source === 'privacy-guard';
+          const isDemo = msg.source === 'rule-based-demo';
           return (
             <div
               key={idx}
@@ -151,7 +152,7 @@ export function AIChatPanel({ compact = false }) {
               {!isUser && (
                 <div
                   className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white ${
-                    isGuard ? 'bg-amber-600' : 'bg-brand-600'
+                    isGuard ? 'bg-amber-600' : isDemo ? 'bg-indigo-700' : 'bg-brand-600'
                   }`}
                 >
                   {isGuard ? <ShieldAlert className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
@@ -164,6 +165,8 @@ export function AIChatPanel({ compact = false }) {
                       ? 'bg-brand-600 text-white rounded-br-sm'
                       : isGuard
                       ? 'bg-amber-50 text-amber-950 border border-amber-200 rounded-bl-sm'
+                      : isDemo
+                      ? 'bg-indigo-50/70 text-slate-800 border border-indigo-200/80 rounded-bl-sm'
                       : 'bg-slate-100 text-slate-800 rounded-bl-sm'
                   }`}
                 >

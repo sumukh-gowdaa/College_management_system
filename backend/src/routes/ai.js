@@ -288,40 +288,139 @@ function buildRoleScopedContext(user) {
   };
 }
 
-function formatPreviewSummary(user, context) {
-  const lines = [
-    `Hi **${user.full_name}** — Gemini live AI is not yet connected because \`GEMINI_API_KEY\` is still a placeholder in \`backend/.env\`.`,
-    '',
-    '**Your role-scoped academic snapshot right now:**',
-    `- **Session:** ${context.activeSession.role} (${context.activeSession.regNumber})`,
-  ];
+function matchApprovedFaq(message, faqs = []) {
+  const q = String(message || '').toLowerCase();
+  const keywordMap = {
+    Attendance: ['attendance', '75', 'condonation', 'percentage', 'absent', 'late', 'shortage', 'minimum', 'policy', 'eligible'],
+    'Fees & Receipts': ['fee', 'fees', 'tuition', 'lab', 'exam fee', 'receipt', 'mock-rcpt', 'payment', 'partial', 'installment', 'balance'],
+    Timetable: ['timetable', 'schedule', 'class', 'room', 'slot', 'block', 'turing', 'shannon', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'week'],
+    Assignments: ['assignment', 'assignments', 'submit', 'submission', 'deadline', 'due', 'upload', 'pending', 'brief'],
+    'Exams & Results': ['exam', 'exams', 'result', 'results', 'marks', 'grade', 'sgpa', 'internal', 'verification', 'november', 'date'],
+  };
 
-  if (user.role === 'student') {
-    if (context.attendance.length) {
-      lines.push('- **Attendance:**');
-      for (const a of context.attendance) {
-        const note =
-          a.percentage < 75
-            ? ` — needs +${a.classesNeededFor75Percent} consecutive class(es) for 75%`
-            : ` — can miss up to ${a.classesCanMissAbove75Percent}`;
-        lines.push(`  - ${a.courseCode}: ${a.percentage}% (${a.attended}/${a.total})${note}`);
-      }
+  let best = null;
+  let bestScore = 0;
+
+  for (const faq of faqs) {
+    const words = keywordMap[faq.category] || [];
+    let score = 0;
+    for (const w of words) {
+      if (q.includes(w)) score += w.includes(' ') ? 3 : 2;
     }
-    lines.push(
-      `- **Demo Fees:** Paid ₹${context.fees.totalPaid.toLocaleString('en-IN')} of ₹${context.fees.totalDue.toLocaleString('en-IN')} (Balance: ₹${context.fees.balanceDue.toLocaleString('en-IN')}) — *synthetic sample data*`
-    );
-  } else if (user.role === 'faculty') {
-    lines.push(
-      `- **Assigned Subjects:** ${context.assignedSubjects.map((s) => s.code).join(', ') || 'None'}`
-    );
-    lines.push(`- **Ungraded Submissions:** ${context.ungradedSubmissions}`);
-  } else {
-    lines.push(
-      `- **Totals in Scope:** ${context.counts.students} students, ${context.counts.faculty} faculty, ${context.counts.subjects} subjects`
-    );
+    const qTokens = `${faq.question} ${faq.category}`.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 4);
+    for (const tok of qTokens) {
+      if (q.includes(tok)) score += 1;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = faq;
+    }
   }
 
-  return lines.join('\n');
+  return bestScore >= 2 ? best : null;
+}
+
+function formatRuleBasedDemoReply(message, user, context) {
+  const q = String(message || '').toLowerCase();
+  const matchedFaq = matchApprovedFaq(message, context.approvedFaqs || []);
+  const sections = [
+    '**Rule-Based Demo Assistant** *(GEMINI_API_KEY is not configured in `backend/.env` — using approved SQLite FAQs & role-scoped records)*',
+  ];
+
+  // Role-scoped live data snippets matching the question intent
+  if (user.role === 'student') {
+    if (/attendance|75|shortage|miss|need|class|eligible|condonation/.test(q) || !matchedFaq) {
+      if (context.attendance.length) {
+        sections.push('', '**Your Attendance Summary** *(Formula: (Attended / Total) × 100)*:');
+        for (const a of context.attendance) {
+          const note =
+            a.percentage < 75
+              ? ` — **needs +${a.classesNeededFor75Percent} consecutive class(es)** to reach 75%`
+              : ` — eligible (can miss up to ${a.classesCanMissAbove75Percent})`;
+          sections.push(`- **${a.courseCode}** (${a.courseTitle}): ${a.percentage}% (${a.attended}/${a.total})${note}`);
+        }
+      }
+    }
+    if (/assignment|homework|due|deadline|submit|pending/.test(q)) {
+      const pending = context.assignments.filter((a) => a.status === 'Pending');
+      sections.push('', `**Your Assignments** (${pending.length} pending of ${context.assignments.length}):`);
+      for (const a of context.assignments) {
+        const markStr = a.marks_obtained !== null && a.marks_obtained !== undefined ? ` · Marks: ${a.marks_obtained}/${a.max_marks}` : '';
+        sections.push(`- **${a.course_code}** — ${a.title} (*${a.status}*, due ${a.due_date}${markStr})`);
+      }
+    }
+    if (/fee|tuition|lab|receipt|balance|pay|due/.test(q)) {
+      sections.push(
+        '',
+        `**Your Fee Summary** *(Synthetic demo data — no real payments)*:`,
+        `- Paid: **₹${context.fees.totalPaid.toLocaleString('en-IN')}** of ₹${context.fees.totalDue.toLocaleString('en-IN')}`,
+        `- Remaining Balance: **₹${context.fees.balanceDue.toLocaleString('en-IN')}**`
+      );
+      for (const item of context.fees.items) {
+        sections.push(`- ${item.fee_head}: ₹${item.amount_paid}/₹${item.amount_due} (*${item.status}*${item.receipt_ref ? `, ref \`${item.receipt_ref}\`` : ''})`);
+      }
+    }
+    if (/exam|result|mark|grade|sgpa|score/.test(q)) {
+      sections.push('', '**Your Exams & Results:**');
+      for (const r of context.examsAndResults) {
+        const val =
+          r.marks_obtained !== null && r.marks_obtained !== undefined
+            ? `${r.marks_obtained}/${r.max_marks} (${r.grade})`
+            : `Scheduled on ${r.exam_date}`;
+        sections.push(`- **${r.course_code}** — ${r.title}: ${val}`);
+      }
+    }
+    if (/timetable|schedule|room|block|lecture|slot/.test(q) && context.timetable.length) {
+      sections.push('', '**Your Weekly Timetable Highlights:**');
+      for (const slot of context.timetable.slice(0, 6)) {
+        sections.push(`- ${slot.day_of_week} ${slot.start_time}–${slot.end_time}: **${slot.subject_code}** (${slot.room})`);
+      }
+    }
+  } else if (user.role === 'faculty') {
+    sections.push(
+      '',
+      '**Your Faculty Scope:**',
+      `- Assigned Subjects: **${context.assignedSubjects.map((s) => `${s.code} (${s.name})`).join(', ') || 'None'}**`,
+      `- Submissions Awaiting Grading: **${context.ungradedSubmissions}**`
+    );
+    const atRisk = context.enrolledStudentAttendance.filter((r) => r.percentage < 75);
+    if (atRisk.length) {
+      sections.push('- **Students Below 75% in Your Subjects:**');
+      for (const r of atRisk) {
+        sections.push(`  - ${r.full_name} (\`${r.reg_number}\`) in ${r.subject_code}: ${r.percentage}% (needs +${r.classesNeededFor75Percent})`);
+      }
+    }
+  } else {
+    sections.push(
+      '',
+      `**${context.activeSession.role} Scope (${context.activeSession.department}):**`,
+      `- Students: **${context.counts.students}** · Faculty: **${context.counts.faculty}** · Subjects: **${context.counts.subjects}**`
+    );
+    const atRisk = (context.studentAttendance || []).filter((r) => r.percentage < 75);
+    if (atRisk.length) {
+      sections.push('- **At-Risk (<75%) Alerts:**');
+      for (const r of atRisk) {
+        sections.push(`  - ${r.full_name} (\`${r.reg_number}\`) in ${r.subject_code}: ${r.percentage}% (needs +${r.classesNeededFor75Percent})`);
+      }
+    }
+    if (user.role === 'admin' && context.feeSummary && typeof context.feeSummary === 'object') {
+      sections.push(
+        `- **Demo Fee Collection:** ₹${Number(context.feeSummary.total_paid).toLocaleString('en-IN')} / ₹${Number(context.feeSummary.total_due).toLocaleString('en-IN')} *(synthetic sample data)*`
+      );
+    }
+  }
+
+  // Always include the matched approved FAQ (or list all 5 FAQ categories when no specific match)
+  if (matchedFaq) {
+    sections.push('', `**Approved Policy FAQ — ${matchedFaq.category}:**`, `*${matchedFaq.question}*`, matchedFaq.answer);
+  } else if ((context.approvedFaqs || []).length) {
+    sections.push('', '**Available Approved FAQ Topics (ask about any of these):**');
+    for (const faq of context.approvedFaqs) {
+      sections.push(`- **${faq.category}:** ${faq.question}`);
+    }
+  }
+
+  return sections.join('\n');
 }
 
 router.get('/status', (_req, res) => {
@@ -352,14 +451,14 @@ const handleAssistantChat = asyncHandler(async (req, res) => {
 
   const scopedContext = buildRoleScopedContext(user);
 
-  // 2. Graceful preview mode when GEMINI_API_KEY is still the placeholder
+  // 2. Clearly labelled rule-based demo assistant using the 5 approved FAQs when GEMINI_API_KEY is not configured
   if (!isGeminiConfigured()) {
     return res.json({
       configured: false,
       model: env.geminiModel,
-      source: 'preview-mode',
-      groundingNote: `Preview snapshot · ${roleLabel} session (configure GEMINI_API_KEY in backend/.env)`,
-      reply: formatPreviewSummary(user, scopedContext),
+      source: 'rule-based-demo',
+      groundingNote: `Rule-based demo mode · Grounded in approved SQLite FAQs & ${roleLabel} records`,
+      reply: formatRuleBasedDemoReply(message, user, scopedContext),
     });
   }
 

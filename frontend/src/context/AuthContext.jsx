@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api } from '../api/client';
+import { api, setNativeAuthToken } from '../api/client';
 
 const AuthContext = createContext(null);
 
@@ -31,6 +31,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const data = await api.post('/auth/login', { email, password });
+    setNativeAuthToken(data.token);
     setUser(data.user);
     return data.user;
   }, []);
@@ -39,6 +40,7 @@ export function AuthProvider({ children }) {
     try {
       await api.post('/auth/logout');
     } finally {
+      setNativeAuthToken(null);
       setUser(null);
     }
   }, []);

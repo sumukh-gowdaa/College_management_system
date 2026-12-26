@@ -23,15 +23,30 @@ getDb();
 seedDatabase({ force: false });
 
 const app = express();
+if (env.isProd) {
+  app.set('trust proxy', 1);
+}
 
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
   })
 );
+const allowedOrigins = new Set([
+  ...env.corsOrigins,
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+]);
+
 app.use(
   cors({
-    origin: env.frontendUrl,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.has(origin.replace(/\/+$/, ''))) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     credentials: true,
   })
 );
@@ -70,9 +85,10 @@ app.use('/api/assistant', aiRoutes);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
-app.listen(env.port, () => {
+app.listen(env.port, '0.0.0.0', () => {
   console.log(`CampusSphere API listening on http://localhost:${env.port}`);
+  console.log(`Allowed CORS origins: ${[...allowedOrigins].join(', ')}`);
   console.log(
-    `Gemini AI Assistant: ${isGeminiConfigured() ? `configured (${env.geminiModel})` : 'placeholder key (fallback preview active)'}`
+    `Gemini AI Assistant: ${isGeminiConfigured() ? `configured (${env.geminiModel})` : 'rule-based FAQ demo fallback active'}`
   );
 });

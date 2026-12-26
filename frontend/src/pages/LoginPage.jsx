@@ -24,6 +24,7 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({ email: '', password: '' });
   const [demoInfo, setDemoInfo] = useState({ accounts: [], demoPasswordHint: '', demoNotice: '' });
 
   useEffect(() => {
@@ -36,14 +37,23 @@ export function LoginPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!email.trim() || !password) {
-      setError('Please enter both email and password.');
-      return;
+    const nextFieldErrors = { email: '', password: '' };
+    const trimmedEmail = email.trim();
+
+    if (!trimmedEmail) {
+      nextFieldErrors.email = 'Email address is required.';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      nextFieldErrors.email = 'Enter a valid email address.';
     }
+    if (!password) {
+      nextFieldErrors.password = 'Password is required.';
+    }
+    setFieldErrors(nextFieldErrors);
+    if (nextFieldErrors.email || nextFieldErrors.password) return;
 
     setSubmitting(true);
     try {
-      const user = await login(email.trim(), password);
+      const user = await login(trimmedEmail, password);
       toast.success(`Welcome back, ${user.full_name}!`);
       navigate('/dashboard');
     } catch (err) {
@@ -55,7 +65,8 @@ export function LoginPage() {
 
   const applyDemo = (acct) => {
     setEmail(acct.email);
-    setPassword(acct.demoPassword || demoInfo.demoPasswordHint || 'Campus@123');
+    setPassword(acct.demoPassword || demoInfo.demoPasswordHint || '');
+    setFieldErrors({ email: '', password: '' });
     setError('');
   };
 
@@ -142,12 +153,23 @@ export function LoginPage() {
                   type="email"
                   autoComplete="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@campussphere.edu"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: '' }));
+                  }}
+                  placeholder="you@vanguard-edu.example"
+                  className={`w-full rounded-xl border bg-slate-50 pl-10 pr-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 ${
+                    fieldErrors.email
+                      ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20'
+                      : 'border-slate-200 focus:border-brand-500 focus:ring-brand-500/20'
+                  }`}
+                  aria-invalid={Boolean(fieldErrors.email)}
                   required
                 />
               </div>
+              {fieldErrors.email && (
+                <p className="mt-1 text-xs font-medium text-rose-600">{fieldErrors.email}</p>
+              )}
             </div>
 
             <div>
@@ -161,9 +183,17 @@ export function LoginPage() {
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: '' }));
+                  }}
                   placeholder="Enter your password"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-10 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                  className={`w-full rounded-xl border bg-slate-50 pl-10 pr-10 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 ${
+                    fieldErrors.password
+                      ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20'
+                      : 'border-slate-200 focus:border-brand-500 focus:ring-brand-500/20'
+                  }`}
+                  aria-invalid={Boolean(fieldErrors.password)}
                   required
                 />
                 <button
@@ -175,6 +205,9 @@ export function LoginPage() {
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
+              {fieldErrors.password && (
+                <p className="mt-1 text-xs font-medium text-rose-600">{fieldErrors.password}</p>
+              )}
             </div>
 
             <button

@@ -1,4 +1,32 @@
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
+const RAW_API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
+export const API_BASE = RAW_API_BASE.replace(/\/+$/, '');
+const TOKEN_STORAGE_KEY = 'cs_native_token';
+
+function isNativePlatform() {
+  return Boolean(
+    typeof window !== 'undefined' &&
+      window.Capacitor &&
+      typeof window.Capacitor.isNativePlatform === 'function' &&
+      window.Capacitor.isNativePlatform()
+  );
+}
+
+export function setNativeAuthToken(token) {
+  if (!isNativePlatform()) return;
+  try {
+    if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    else localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {}
+}
+
+function getNativeAuthToken() {
+  if (!isNativePlatform()) return null;
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
 
 export class ApiError extends Error {
   constructor(status, message, details = null) {
@@ -11,10 +39,14 @@ export class ApiError extends Error {
 async function request(path, options = {}) {
   const { method = 'GET', body, isFormData = false, headers = {} } = options;
 
+  const nativeToken = getNativeAuthToken();
   const config = {
     method,
     credentials: 'include',
-    headers: { ...headers },
+    headers: {
+      ...(nativeToken ? { Authorization: `Bearer ${nativeToken}` } : {}),
+      ...headers,
+    },
   };
 
   if (body !== undefined) {
@@ -30,7 +62,7 @@ async function request(path, options = {}) {
   try {
     response = await fetch(`${API_BASE}${path}`, config);
   } catch {
-    throw new ApiError(0, 'Unable to connect to the server. Please make sure the backend is running.');
+    throw new ApiError(0, 'Unable to connect to the server. Please check your network and VITE_API_BASE_URL configuration.');
   }
 
   const contentType = response.headers.get('content-type') || '';

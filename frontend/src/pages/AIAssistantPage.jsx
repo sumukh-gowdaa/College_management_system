@@ -9,7 +9,7 @@ export function AIAssistantPage() {
     <div className="space-y-4">
       <PageHeader
         title="AI Academic Assistant"
-        description="Powered by POST /api/ai/chat with strictly role-scoped academic context. Add GEMINI_API_KEY in backend/.env to enable live Google AI Studio responses."
+        description="Powered by POST /api/assistant (alias /api/ai/chat) with pre-model RBAC scoping and a rule-based FAQ fallback when GEMINI_API_KEY is not configured in backend/.env."
         badge={
           <StatusBadge
             label={

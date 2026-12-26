@@ -7,13 +7,26 @@ frontend/node_modules/
 .env
 backend/.env
 frontend/.env
+frontend/.env.*
+!frontend/.env.example
 *.local
+
+# Temporary AI Studio exports
+_ai_studio_imports/
 
 # Build outputs
 frontend/dist/
 build/
+frontend/android/app/build/
+frontend/android/.gradle/
+frontend/android/local.properties
 
 # Database & uploads
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
 backend/data/*.db
 backend/data/*.db-shm
 backend/data/*.db-wal

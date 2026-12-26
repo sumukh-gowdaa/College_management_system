@@ -1,6 +1,0 @@
-{
-  "name": "CampusSeed",
-  "description": "Interactive synthetic seed data explorer, integrity validator, and JSON exporter for a College Management Application hackathon demo.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

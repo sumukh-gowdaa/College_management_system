@@ -1,0 +1,9 @@
+{
+  "appId": "com.vanguard.campussphere",
+  "appName": "CampusSphere",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}

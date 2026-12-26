@@ -89,9 +89,9 @@ function checkPrivacyRestriction(query, user, allStudents = []) {
     }
 
     const genericOtherPattern =
-      /\b(another student|other student|other students|classmate|classmates|friend'?s|peer'?s|everyone'?s|all students'?|topper'?s)\b/i;
+      /\b(another student|other student|other students|classmate|classmates|friend'?s|peer'?s|everyone'?s|all students|whole class|topper'?s)\b/i;
     const recordTopicPattern =
-      /\b(grade|grades|gpa|cgpa|sgpa|mark|marks|score|scores|attendance|fee|fees|payment|balance|receipt|record|records)\b/i;
+      /\b(grade|grades|gpa|cgpa|sgpa|mark|marks|score|scores|attendance|fee|fees|payment|balance|receipt|record|records|list|report)\b/i;
     if (genericOtherPattern.test(normalized) && recordTopicPattern.test(normalized)) {
       return {
         blocked: true,
